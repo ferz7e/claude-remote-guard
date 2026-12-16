@@ -25,7 +25,7 @@ Claude quiere ejecutar:  git push origin main
 | Ejecutar otros agentes de código (`claude -p`, `opencode run`, `codex`, `gemini`, `aider`…), que correrían **sin** esta guardia | Su `--version` / `--help` |
 | Cambiar su propia protección: los `settings.json` de Claude Code, la carpeta de plugins, la carpeta de configuración entera (`rm -rf ~/.claude`), los archivos de la guardia, `git -c core.hooksPath` | **Leerlos** y copiarlos |
 
-**Mira por dentro** `bash -c`, `sh -c`, `eval`, `$(…)` y comillas invertidas, los scripts que ejecutas, los scripts de `npm run` (incluidos `pre`/`post`), los alias de git, los **hooks locales de git** (un hook `post-commit` que hace push bloquea `git commit`, aunque el hook se escriba en el mismo comando), los comandos escondidos en código pasado a `python -c`, `node -e` o a un heredoc de un intérprete (`os.system('…')`, `subprocess.run([…])`) y los envoltorios como `sudo`, `env`, `timeout` y `npx`.
+**Mira por dentro** `bash -c`, `sh -c`, `eval`, `$(…)` y comillas invertidas, los scripts que ejecutas, los scripts de `npm run` (incluidos `pre`/`post`), los alias de git, los **hooks locales de git** (un hook `post-commit` que hace push bloquea `git commit`, aunque el hook se escriba en el mismo comando), los comandos escondidos en código pasado a `python -c`, `node -e` o a un heredoc de un intérprete (`os.system('…')`, `subprocess.run([…])`) y envoltorios y lanzadores como `sudo -u`, `env -S`, `timeout 5`, `nice -n`, `find -exec`, `watch`, `xargs`, `npx -y`, `npm exec`, `uvx` y `pipx run`, y shells que reciben comandos por una tubería, una redirección o `<(…)`.
 
 **No molesta al escribir texto.** Escribir un archivo con `cat > archivo <<'EOF'` se trata como datos, así que un README que menciona `git push` no se bloquea. Esto solo vale cuando nada en el mismo comando podría ejecutar lo que se acaba de escribir.
 
@@ -70,6 +70,8 @@ No hay nada que hacer: está siempre activa mientras el plugin esté habilitado.
 - **Es un analizador cuidadoso, no una caja de arena (sandbox).** Cubre las formas comunes y las rebuscadas de hacer push o desplegar, pero un modelo decidido podría encontrar una construcción que no entienda. Mantén la **protección de ramas** y las revisiones obligatorias en tus repos importantes como verdadera última línea de defensa.
 - **El código que ejecutas puede hacer cualquier cosa.** Si un test, un paso de compilación o un Makefile de tu repo hace push o despliega, ejecutarlo lo hace. La guardia lee los scripts ejecutados directamente, los scripts de `npm run` y los hooks de git, pero no todo lo que llama un ejecutor de tests o una herramienta de compilación.
 - **Los programas son opacos.** El código en línea se revisa en busca de comandos escondidos, pero un programa de Python o Node en un archivo igual puede hacer peticiones HTTP o ejecutar git de formas que la guardia nunca ve.
+- **Las variables pueden esconder comandos.** Un comando o subcomando que se arma al ejecutar (`$G push`, `git $(…)`) se bloquea cuando se ve una acción remota, pero un comando totalmente indirecto no se puede leer antes de que corra.
+- **Leer la configuración con un intérprete está bloqueado.** La guardia no puede saber si `python -c` solo lee un archivo protegido, así que lo bloquea. Para leer la configuración de Claude Code, usa `cat`, `grep` o `jq`.
 - **La cobertura de MCP se basa en nombres.** Una herramienta MCP que escribe y tiene un nombre poco común puede pasar.
 - **Solo cuida lo remoto.** No frena `rm -rf` ni `git reset --hard`. Combínala con una guardia para comandos locales destructivos, como [destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard) o [cc-safety-net](https://github.com/kenryu42/cc-safety-net). Los hooks de distintos plugins funcionan juntos.
 - **La autoprotección tiene un costo.** Claude no puede editar ningún `settings.json` de Claude Code (de usuario, perfil o proyecto), porque ahí se puede apagar el plugin. Esos cambios los haces tú.
@@ -85,7 +87,7 @@ Claude Code ejecuta `hooks/guard` antes de cada llamada a Bash, Edit, Write, Mul
 ```bash
 bash tests/guard.sh
 ```
-250 casos de bloqueo y permiso. Si este plugin ya está habilitado en tu Claude Code, impide que un agente ejecute el archivo de tests, porque está lleno de comandos push. Ejecútalo tú con `!` o en una terminal.
+301 casos de bloqueo y permiso. Si este plugin ya está habilitado en tu Claude Code, impide que un agente ejecute el archivo de tests, porque está lleno de comandos push. Ejecútalo tú con `!` o en una terminal.
 
 ## Aviso legal
 

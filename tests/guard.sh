@@ -180,6 +180,25 @@ for c in "cd ~/.claude/plugins && ls -la && cat installed_plugins.json" "cd /tmp
 expect BLOCK "$HOME/.claude" Write
 expect allow "$HOME/.claude/CLAUDE.md" Write
 
+echo "== Wrappers with values, scanners, parens, runtime-computed commands (0.1.1) =="
+for c in "timeout 5 git push" "nice -n 10 git push" "sudo -u root git push" "(git push)" "( git pull )" \
+  "git \$(echo push)" "\$(which git) push" "G=git; \$G push" "x=push; git \$x" "echo push | xargs git" \
+  "find . -maxdepth 0 -exec git push \\;" "watch git push" "flock /tmp/l git push" \
+  "docker image push org/app" "docker buildx build --push -t org/app ." "podman manifest push x" \
+  "gh api repos/o/r/issues -XPOST" "gh api repos/o/r/issues -ftitle=x" \
+  "echo x > ~/.c*/settings.json" "echo x > ~/.clau\"\"de/settings.json" "rm -rf ~/.c?aude/plugins/cache" \
+  "for P in ~/.claude; do rm -rf \$P/plugins; done"; do expect BLOCK "$c"; done
+for c in "for P in ~/.claude ~/.claude-work; do ls \$P/skills; done" "mkdir -p proj/.claude-plugin proj/skills" \
+  "ls proj/.claude-plugin" "git push --help" "timeout 5 npm test" "find . -name '*.md' -exec grep -l TODO {} \\;" \
+  "git ls-files | xargs git blame" "docker build -t app ."; do expect allow "$c"; done
+expect allow "/tmp/proj/.claude-plugin/plugin.json" Write
+for c in "bash < push.sh" "sh -s < push.sh" "echo git push | bash" "printf 'git push' | sh" "bash <(echo git push)" \
+  "source <(echo git push)" "bash -lc 'git push'" "zsh -ic 'git pull'" "env -S 'git push'" "busybox sh -c 'git push'" \
+  "npm exec -- vercel --prod" "npx -y vercel --prod" "pipx run twine upload dist/x" "uvx twine upload dist/x" \
+  "uv run -- twine upload dist/x"; do expect BLOCK "$c"; done
+for c in "bash --version" "uv run pytest" "npx -y prettier --check ." "pipx run black --check ." "source .venv/bin/activate"; do
+  expect allow "$c"; done
+
 echo "== MCP =="
 for t in mcp__github__create_pull_request mcp__github__merge_pull_request mcp__gitlab__push_files mcp__vercel__deploy; do
   printf '{"tool_name":"%s","tool_input":{}}' "$t" | "$G" 2>/dev/null; [ $? -eq 2 ] && OK=$((OK+1)) || { BAD=$((BAD+1)); echo "  ❌ did not block $t"; }; done

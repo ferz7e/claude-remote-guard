@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1 (2026-12-16)
+
+Security fixes from an audit: 27 bypasses closed and 3 false positives removed (301 test cases).
+
+- Wrappers with values are now followed: `timeout 5`, `nice -n 10`, `sudo -u root`, `env -S`, `flock`, `busybox`.
+- Commands run by other commands are checked: `find -exec`, `watch`, `xargs git` with arguments from input.
+- Shells fed through a pipe, a redirect or a process substitution are blocked or checked (`echo … | bash`, `bash < file`, `source <(…)`), and `bash -lc` / `zsh -ic` are read like `-c`.
+- Commands computed at runtime with a remote verb are blocked (`$G push`, `git $(echo push)`), and `(git push)` in a subshell is recognized.
+- Launchers with options: `npx -y`, `npm exec --`, `pipx run`, `uvx`, `uv run`, `poetry run`.
+- `docker image push`, `docker buildx … --push` and `podman manifest push` are blocked.
+- `gh api -XPOST` and `-ffield=value` are blocked.
+- Protected paths are recognized through globs and split quotes.
+- No longer blocked: folders named `.claude-plugin`, `for` loops over config folders that only read, `git push --help`.
+
 ## 0.1.0 (2026-12-16)
 
 First public release. It is extracted from the guard of [claude-nemotron-orchestrator](https://github.com/ferz7e/claude-nemotron-orchestrator) and works on its own.

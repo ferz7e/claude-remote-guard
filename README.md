@@ -25,7 +25,7 @@ Claude wants to run:  git push origin main
 | Running other coding agents (`claude -p`, `opencode run`, `codex`, `gemini`, `aider`…), which would run **without** this guard | Their `--version` / `--help` |
 | Changing its own protection: Claude Code `settings.json` files, the plugins folder, the whole config folder (`rm -rf ~/.claude`), the guard's files, `git -c core.hooksPath` | **Reading** and copying them |
 
-**It looks inside** `bash -c`, `sh -c`, `eval`, `$(…)` and backticks, scripts you run, `npm run` scripts (including `pre`/`post`), git aliases, local **git hooks** (a `post-commit` hook that pushes blocks `git commit`, even when the hook is written in the same command), commands hidden in code passed to `python -c`, `node -e` or an interpreter heredoc (`os.system('…')`, `subprocess.run([…])`), and wrappers like `sudo`, `env`, `timeout` and `npx`.
+**It looks inside** `bash -c`, `sh -c`, `eval`, `$(…)` and backticks, scripts you run, `npm run` scripts (including `pre`/`post`), git aliases, local **git hooks** (a `post-commit` hook that pushes blocks `git commit`, even when the hook is written in the same command), commands hidden in code passed to `python -c`, `node -e` or an interpreter heredoc (`os.system('…')`, `subprocess.run([…])`), wrappers and launchers like `sudo -u`, `env -S`, `timeout 5`, `nice -n`, `find -exec`, `watch`, `xargs`, `npx -y`, `npm exec`, `uvx` and `pipx run`, and shells fed through a pipe, a redirect or `<(…)`.
 
 **It doesn't get in the way of writing text.** Writing a file with `cat > file <<'EOF'` is treated as data, so a README that mentions `git push` is fine. This only applies when nothing in the same command could run what was just written.
 
@@ -70,6 +70,8 @@ There is **no switch to turn it off** from inside Claude, on purpose. To stop it
 - **It's a careful parser, not a sandbox.** It covers the common and the creatively indirect ways to push or deploy, but a determined model could find a construct it doesn't understand. Keep **branch protection** and required reviews on important repos as the real last line of defense.
 - **Code you run can do anything.** If a test, build step or Makefile in your repo pushes or deploys, running it does so. The guard reads scripts run directly, `npm run` scripts and git hooks, but not everything a test runner or build tool calls.
 - **Programs are opaque.** Inline code is scanned for hidden commands, but a Python or Node program in a file can still make HTTP requests or run git in ways the guard never sees.
+- **Variables can hide commands.** A command or subcommand computed at runtime (`$G push`, `git $(…)`) is blocked when a remote verb is visible, but a fully indirect command can't be read before it runs.
+- **Reading settings through an interpreter is blocked.** The guard can't tell whether `python -c` only reads a protected file, so it blocks it. Use `cat`, `grep` or `jq` to read Claude Code settings.
 - **MCP coverage is name-based.** A write-capable MCP tool with an unusual name may pass.
 - **It only guards the remote.** It does not stop `rm -rf` or `git reset --hard`. Pair it with a guard for destructive local commands, such as [destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard) or [cc-safety-net](https://github.com/kenryu42/cc-safety-net). Hooks from different plugins run side by side.
 - **Self-protection has a cost.** Claude can't edit any Claude Code `settings.json` (user, profile or project), because that's where the plugin can be turned off. Make those changes yourself.
@@ -85,7 +87,7 @@ Claude Code runs `hooks/guard` before every Bash, Edit, Write, MultiEdit, Notebo
 ```bash
 bash tests/guard.sh
 ```
-250 blocked/allowed cases. If this plugin is already enabled in your Claude Code, it blocks an agent from running the test file, because the file is full of push commands. Run it yourself with `!` or in a terminal.
+301 blocked/allowed cases. If this plugin is already enabled in your Claude Code, it blocks an agent from running the test file, because the file is full of push commands. Run it yourself with `!` or in a terminal.
 
 ## Disclaimer
 

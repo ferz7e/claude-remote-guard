@@ -1,6 +1,6 @@
 {
   "name": "remote-guard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Blocks Claude Code from touching remote code: git push/pull, deploys, publishing, remote HTTP writes, ssh and cloud changes. Local work (status, diff, commit, branches) stays allowed. Fails closed and protects itself.",
   "author": {
     "name": "ferz7e"

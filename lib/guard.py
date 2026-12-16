@@ -5,7 +5,7 @@
 # and changes to the guard's own protection.
 # Reading or copying protected files OUT is allowed; modifying them is not.
 # Exit 2 = block (reason on stderr, Claude reads it). Exit 0 = allow.
-import json, os, re, shlex, sys
+import fnmatch, json, os, re, shlex, sys
 
 def block(reason):
     sys.stderr.write(
@@ -29,7 +29,7 @@ PROTECTED = [
     r"\.claude[^/\s]*/settings(\.local)?\.json",        # user, profile and project settings (enabledPlugins, hooks)
     r"\.claude[^/\s]*/plugins(/|\b)",                    # installed plugins (this guard lives there)
     r"managed-settings\.json",                           # organization-wide settings
-    r"\.claude[^/\s'\"]*/?(?=$|[\s'\";|&)])",           # a whole config folder (rm -rf ~/.claude, mv …)
+    r"\.claude(?!-plugin\b)[^/\s'\"]*/?(?=$|[\s'\";|&)])",  # a whole config folder (rm -rf ~/.claude, mv …)
 ]
 EXTRA = [ROOT]
 _cfg = os.environ.get("CLAUDE_CONFIG_DIR", "")
@@ -40,11 +40,36 @@ if _cfg:
 if os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR"):
     EXTRA.append(os.path.realpath(os.path.expanduser(os.environ["CLAUDE_CODE_PLUGIN_CACHE_DIR"])))
 
+# Exact protected paths and protected trees, used to test shell globs (~/.c*/settings.json)
+GLOB_EXACT = ["~/.claude", "~/.claude/settings.json", "~/.claude/settings.local.json", ".claude",
+              ".claude/settings.json", ".claude/settings.local.json", "managed-settings.json"]
+GLOB_TREES = ["~/.claude/plugins", ".claude/plugins"]
+
+def glob_hits_protected(t):
+    extra = [e.replace(HOME, "~") for e in EXTRA if e]
+    for tok in re.split(r"[\s;|&<>()=]+", t):
+        if not re.search(r"[*?\[]", tok):
+            continue
+        tok = tok.rstrip("/")
+        parts = tok.split("/")
+        for c in GLOB_EXACT + GLOB_TREES + extra:
+            if fnmatch.fnmatchcase(c, tok):
+                return True
+        for c in GLOB_TREES + extra:
+            n = len(c.split("/"))
+            if len(parts) > n and fnmatch.fnmatchcase(c, "/".join(parts[:n])):
+                return True
+    return False
+
 def is_protected(text):
     t = text.replace(HOME, "~")
-    if any(re.search(p, t) for p in PROTECTED):
+    t2 = re.sub(r"[\"'\\]", "", t)          # .clau""de, .cl\aude -> .claude (the shell joins them)
+    if any(re.search(p, x) for p in PROTECTED for x in (t, t2)):
         return True
-    return any(e and e != "/" and (e in text or e.replace(HOME, "~") in t) for e in EXTRA)
+    if glob_hits_protected(t2):
+        return True
+    return any(e and e != "/" and (e in text or e.replace(HOME, "~") in t or e.replace(HOME, "~") in t2)
+               for e in EXTRA)
 
 if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
     path = ti.get("file_path") or ti.get("notebook_path") or ""
@@ -74,7 +99,9 @@ ASSIGNERS = {"export", "local", "declare", "typeset", "readonly"}
 WRAPPERS = {"sudo", "env", "command", "nohup", "time", "exec", "nice", "xargs", "builtin",
             "caffeinate", "stdbuf", "timeout", "gtimeout"}
 LAUNCHERS = {("npx",), ("bunx",), ("pnpx",), ("pnpm", "dlx"), ("yarn", "dlx"), ("pnpm", "exec"),
-             ("npm", "exec"), ("yarn", "exec")}
+             ("npm", "exec"), ("yarn", "exec"), ("pipx", "run"), ("uvx",), ("uv", "tool", "run"),
+             ("uv", "run"), ("poetry", "run"), ("pdm", "run"), ("hatch", "run"), ("bundle", "exec")}
+LAUNCHER_OPTS_WITH_VALUE = {"-p", "--package", "--with", "--from", "--python", "--spec", "-c", "--call"}
 
 def tokens(seg):
     try:
@@ -99,7 +126,8 @@ def segments(text):
     return [p.strip() for p in parts if p.strip()]
 
 def subcommands(text):
-    return re.findall(r"\$\(([^()]*)\)", text) + re.findall(r"`([^`]*)`", text)
+    return (re.findall(r"\$\(([^()]*)\)", text) + re.findall(r"`([^`]*)`", text)
+            + re.findall(r"[<>]\(([^()]*)\)", text))
 
 def without_subcommands(text):
     return re.sub(r"`[^`]*`", "``", re.sub(r"\$\([^()]*\)", "$()", text))
@@ -371,18 +399,60 @@ def check_npm_script(name, depth):
         if key in scripts:
             check(scripts[key], depth + 1, origin=f"package.json script '{key}'")
 
+# Commands that run another command given as arguments (timeout 5 git push, find -exec git push \;)
+SCANNERS = {"watch", "find", "parallel", "script", "flock", "ionice", "taskset", "doas", "chronic",
+            "unbuffer", "su", "runuser", "setsid", "nsenter", "chroot", "busybox", "toybox"}
+REMOTE_VERBS = {"push", "pull", "publish", "deploy", "send-pack", "send-email", "upload"}
+
+def checked_exes():
+    return ({"git", "gh", "docker", "podman", "claude", "eval", "curl", "wget", "http", "https", "xh", "xhs",
+             "ssh", "mosh", "sftp", "scp", "telnet", "rsync", "aws", "gcloud", "az", "doctl", "gsutil",
+             "supabase", "linode-cli", "npm", "pnpm", "yarn", "bun", "npx", "bunx", "pnpx"}
+            | set(DEPLOY) | set(AGENT_CLIS) | SHELLS | INTERPRETERS)
+
 def check_tokens(t, depth, origin):
     where = f" (inside {origin})" if origin else ""
-    while t and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t[0]) or os.path.basename(t[0]) in WRAPPERS
-                 or t[0] in KEYWORDS):
+    t = list(t)
+    if t:
+        t[0] = t[0].lstrip("(")                      # (git push)
+        if t[-1].endswith(")") and not t[-1].startswith("$("):
+            t[-1] = t[-1].rstrip(")")
+        t = [x for x in t if x != ""]
+    while t and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t[0]) or t[0] in KEYWORDS):
         t = t[1:]
-        while t and t[0].startswith("-") and len(t) > 1:
-            t = t[1:]
     if not t:
         return
-    for l in LAUNCHERS:
+    base = os.path.basename(t[0])
+    if base in WRAPPERS or base in SCANNERS:
+        rest = t[1:]
+        if base == "env":
+            for k, a in enumerate(rest):
+                if a in ("-S", "--split-string") and k + 1 < len(rest):
+                    check(rest[k + 1], depth + 1, origin="env -S")
+                elif a.startswith(("--split-string=", "-S")) and len(a) > 2 and a not in ("-S",):
+                    check(a.split("=", 1)[1] if "=" in a else a[2:], depth + 1, origin="env -S")
+        starts = set()
+        first = next((k for k, a in enumerate(rest) if not a.startswith("-")
+                      and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", a)), None)
+        if first is not None:
+            starts.add(first)
+        exes = checked_exes()
+        starts |= {k for k, a in enumerate(rest) if os.path.basename(a) in exes}
+        for k in sorted(starts):
+            check_tokens(rest[k:], depth, origin)
+            target = os.path.basename(rest[k])
+            tail = [a for a in rest[k + 1:] if not a.startswith("-")]
+            if base in ("xargs", "parallel") and target in ("git", "gh") and not tail:
+                block(f"'{base} {target}' with arguments read from input{where} (they could be push/pull).")
+        return
+    if t[0].startswith(("$", "`")) and any(a in REMOTE_VERBS for a in t[1:]):
+        verb = next(a for a in t[1:] if a in REMOTE_VERBS)
+        block(f"a command computed at runtime ('{t[0]}') with '{verb}'{where}.")
+    for l in sorted(LAUNCHERS, key=len, reverse=True):
         if tuple(t[:len(l)]) == l:
             t = t[len(l):]
+            while t and t[0].startswith("-"):
+                t = t[2:] if (t[0] in LAUNCHER_OPTS_WITH_VALUE and "=" not in t[0]) else t[1:]
             break
     if not t:
         return
@@ -393,15 +463,26 @@ def check_tokens(t, depth, origin):
         for flag in ("-c", "-e", "--eval", "-p", "--print"):
             if flag in args and args.index(flag) + 1 < len(args):
                 check_code_strings(args[args.index(flag) + 1], depth, f"{exe} {flag}")
-    if exe in SHELLS:
-        if "-c" in args:
-            i = args.index("-c")
+    if exe in SHELLS or exe in ("source", "."):
+        cflag = next((k for k, a in enumerate(args) if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", a)), None)
+        if exe in SHELLS and cflag is not None:      # -c, -lc, -ic …
+            if cflag + 1 < len(args):
+                check(args[cflag + 1], depth + 1, origin=f"{exe} {args[cflag]}")
+            return
+        if any(a in ("--version", "--help") for a in args):
+            return
+        if "<" in args:
+            i = args.index("<")
             if i + 1 < len(args):
-                check(args[i + 1], depth + 1, origin=f"{exe} -c")
-        else:
-            for a in args:
-                if not a.startswith("-"):
-                    check_script(a, depth); break
+                check_script(args[i + 1], depth)
+            return
+        script = next((a for a in args if not a.startswith("-")), None)
+        if script is None:
+            block(f"'{exe}' reading commands from its input{where} (piped commands can't be checked; "
+                  "run a script file or use -c instead).")
+        if script.startswith(("<(", ">(")):
+            block(f"'{exe}' running a process substitution{where} (its commands can't be checked).")
+        check_script(script, depth)
         return
     if exe == "eval":
         check(" ".join(args), depth + 1, origin="eval"); return
@@ -424,7 +505,10 @@ def check_tokens(t, depth, origin):
             i += 2 if (op in GIT_OPTS_WITH_VALUE and "=" not in args[i]) else 1
         sub = args[i] if i < len(args) else ""
         rest = args[i + 1:]
-        if sub in ("push", "pull", "send-pack", "send-email", "request-pull"):
+        if sub.startswith(("$", "`")):
+            block(f"a git subcommand computed at runtime ('{sub}'){where} (it could be push/pull).")
+        if sub in ("push", "pull", "send-pack", "send-email", "request-pull") and \
+           not any(a in ("--help", "-h") for a in rest):
             block(f"'git {sub}'{where}.")
         if sub in ("subtree", "lfs") and any(r in ("push", "pull") for r in rest):
             block(f"'git {sub} push/pull'{where}.")
@@ -448,7 +532,8 @@ def check_tokens(t, depth, origin):
         group = args[0] if args else ""
         action = args[1] if len(args) > 1 else ""
         if group == "api":
-            if any(a.split("=")[0] in {"-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"} for a in args[1:]):
+            if any(a.split("=")[0] in {"-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"}
+                   or re.match(r"^-[XfF].", a) for a in args[1:]):
                 block(f"'gh api' with a write method or data{where}.")
             return
         if group in GH_READ:
@@ -471,6 +556,11 @@ def check_tokens(t, depth, origin):
             check_npm_script(args[1], depth)
         elif exe in ("pnpm", "yarn") and not args[0].startswith("-"):
             check_npm_script(args[0], depth)
+
+    if exe in ("docker", "podman"):
+        plain = [a for a in args if not a.startswith("-")]
+        if "push" in plain or any(a == "--push" or a.startswith("--push=") or "type=registry" in a for a in args):
+            block(f"'{exe}' pushing an image to a registry{where}.")
 
     if exe in DEPLOY:
         mode, group = DEPLOY[exe]
@@ -512,7 +602,8 @@ READ_ONLY = {"cat", "less", "more", "head", "tail", "grep", "egrep", "fgrep", "r
 # a "reader's" output could become an order (echo "rm …" | bash).
 EXECUTORS = {"xargs", "parallel", "sh", "bash", "zsh", "dash", "fish", "eval", "source", ".",
              "python", "python3", "perl", "ruby", "node", "osascript", "while", "read", "find"}
-CONTENT_READERS = {"cat", "jq"}   # inside X=$(…), only readers that return CONTENT (not paths)
+CONTENT_READERS = {"cat", "jq"}
+LOOP_WORDS = {"for", "done", "fi", "esac"}   # inside X=$(…), only readers that return CONTENT (not paths)
 MSG = ("modifying the guard or plugin configuration from the shell. "
        "If needed, the user must do it themselves (with '!' or in their own terminal).")
 
@@ -542,10 +633,10 @@ def check_protection(text, depth=0):
     for sub in subcommands(text):
         check_protection(sub, depth + 1)
     segs = segments(text)
-    if any(first_exe(s) in ("cd", "pushd") and is_protected(s) for s in segs):
+    if any((first_exe(s) in ("cd", "pushd") or tokens(s)[:1] == ["for"]) and is_protected(s) for s in segs):
         # inside a protected folder, later commands act on it without naming it: only reads allowed
         for s in segs:
-            if first_exe(s) not in READ_ONLY and not re.match(r"^\s*(true|false|:)?\s*$", s):
+            if first_exe(s) not in READ_ONLY | LOOP_WORDS and not re.match(r"^\s*(true|false|:)?\s*$", s):
                 block(MSG)
             if re.search(r"(?:^|[^<>&\d])\d?>>?\|?\s*[^\s&>]", without_subcommands(s)) \
                and not re.search(r"\d?>>?\s*/dev/null\b|>&\d", s):
@@ -572,8 +663,8 @@ def check_protection(text, depth=0):
             continue
         exe = os.path.basename(t[0])
         args = t[1:]
-        if exe in READ_ONLY:
-            continue
+        if exe in READ_ONLY or exe in LOOP_WORDS:
+            continue          # a protected 'for' list is allowed only when its body just reads (above)
         if exe == "cp":
             dest = None
             for i, a in enumerate(args):
