@@ -1,0 +1,16 @@
+#!/bin/bash
+# claude-remote-guard (PreToolUse hook wrapper). Runs lib/guard.py and FAILS CLOSED:
+# if python3 is missing or the guard crashes, the action is blocked instead of allowed.
+# Exit 0 = allow · 2 = block.
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "🛑 BLOCKED by claude-remote-guard: python3 is not available, so the action cannot be checked. Ask the user to fix it." >&2
+  exit 2
+fi
+python3 -I "$ROOT/lib/guard.py"
+rc=$?
+if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
+  exit "$rc"
+fi
+echo "🛑 BLOCKED by claude-remote-guard: the guard failed (code $rc) and blocks everything for safety. Ask the user to check it." >&2
+exit 2

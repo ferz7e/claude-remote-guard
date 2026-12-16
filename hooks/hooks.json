@@ -1,0 +1,13 @@
+{
+  "description": "Checks every Bash, file-edit and MCP tool call before it runs and blocks anything that touches remote code (always on while the plugin is enabled).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/guard\"", "timeout": 15 }
+        ]
+      }
+    ]
+  }
+}

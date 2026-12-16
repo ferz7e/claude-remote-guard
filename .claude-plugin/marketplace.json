@@ -1,0 +1,22 @@
+{
+  "name": "claude-remote-guard",
+  "description": "A guard that keeps Claude Code agents from touching remote code.",
+  "owner": {
+    "name": "ferz7e",
+    "url": "https://github.com/ferz7e"
+  },
+  "plugins": [
+    {
+      "name": "remote-guard",
+      "source": "./",
+      "description": "Blocks git push/pull, deploys, publishing, remote HTTP writes, ssh and cloud changes. Fails closed, protects itself.",
+      "version": "0.1.0",
+      "category": "security",
+      "tags": [
+        "security",
+        "git",
+        "guardrails"
+      ]
+    }
+  ]
+}
