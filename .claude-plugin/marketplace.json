@@ -10,7 +10,7 @@
       "name": "remote-guard",
       "source": "./",
       "description": "Blocks git push/pull, deploys, publishing, remote HTTP writes, ssh and cloud changes. Fails closed, protects itself.",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "category": "security",
       "tags": [
         "security",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 (2026-12-16)
+
+- Fix: shell comments are no longer read as commands. A script written with a heredoc that starts with a shebang line, or a trailing `# comment` that mentions a command, was blocked by mistake.
+- Fix: `remote-guard check` (which turns the log off with `REMOTE_GUARD_LOG=/dev/null`) no longer treats `/dev/null` as a protected file.
+- 353 test cases.
+
 ## 0.2.0 (2026-12-16)
 
 - New coverage: GitLab CLI writes (`glab`), `rclone` to remotes, Ansible (`ansible-playbook`, ad-hoc `ansible` with modules that change hosts, `ansible-galaxy publish`), `ftp`/`lftp`/`tftp`, and `nc`/`ncat`/`socat` to remote hosts.

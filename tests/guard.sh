@@ -186,6 +186,11 @@ while IFS=$'\t' read -r want c; do
   case "$want" in ""|\#*) continue ;; esac
   expect "$want" "$c"
 done < "$ROOT/tests/cases.tsv"
+# comments end at the newline: the next line is a command again
+expect BLOCK $'x=1 # note\ngit push'
+expect BLOCK $'true # c\nbash'
+expect allow $'# git push\n# bash\nmake test'
+expect allow $'cat > /tmp/c.sh <<\'EOF\'\n#!/usr/bin/env bash\necho hi\nEOF\nbash /tmp/c.sh'
 expect allow "/tmp/proj/.claude-plugin/plugin.json" Write
 
 echo "== Block log =="
@@ -198,6 +203,9 @@ logcheck "secrets redacted" '! grep -q SECRET123 "$LOGF"'
 logcheck "file is private (0600)" '[ "$(python3 -c "import os,sys;print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$LOGF")" = 0o600 ]'
 expect BLOCK "rm -f $LOGF"
 expect allow "cat $LOGF"
+# REMOTE_GUARD_LOG=/dev/null (used by 'remote-guard check') turns the log off without protecting /dev/null
+echo '{"tool_name":"Bash","tool_input":{"command":"echo x > /dev/null"}}' | REMOTE_GUARD_LOG=/dev/null "$G" 2>/dev/null
+[ $? -eq 0 ] && OK=$((OK+1)) || { BAD=$((BAD+1)); echo "  ❌ /dev/null was treated as protected"; }
 
 echo "== MCP =="
 for t in mcp__github__create_pull_request mcp__github__merge_pull_request mcp__gitlab__push_files mcp__vercel__deploy; do

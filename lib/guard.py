@@ -78,7 +78,8 @@ if _cfg:
 # Protect the block log so it can't be erased: its own folder by default, only the file if a custom path is set
 _log = os.path.abspath(os.path.expanduser(log_path()))
 _log_target = _log if os.environ.get("REMOTE_GUARD_LOG") else os.path.dirname(_log)
-EXTRA += [_log_target, os.path.realpath(_log_target)]
+if not _log_target.startswith("/dev/"):      # REMOTE_GUARD_LOG=/dev/null turns the log off
+    EXTRA += [_log_target, os.path.realpath(_log_target)]
 if os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR"):
     EXTRA.append(os.path.realpath(os.path.expanduser(os.environ["CLAUDE_CODE_PLUGIN_CACHE_DIR"])))
 
@@ -153,13 +154,21 @@ def tokens(seg):
 
 def segments(text):
     # Split on ; && || | & and newlines (outside quotes): approximate but safe.
-    parts, buf, q = [], "", None
+    # An unquoted '#' at the start of a word starts a comment up to the end of the line, as in
+    # the shell: a shebang line or 'make # then push' must not be read as commands.
+    parts, buf, q, comment = [], "", None, False
     for c in text:
+        if comment:
+            if c == "\n":
+                comment = False; parts.append(buf); buf = ""
+            continue
         if q:
             buf += c
             if c == q: q = None
         elif c in "'\"":
             q = c; buf += c
+        elif c == "#" and (not buf or buf[-1] in " \t"):
+            comment = True
         elif c in ";\n|&":
             parts.append(buf); buf = ""
         else:

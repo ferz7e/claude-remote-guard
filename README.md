@@ -98,7 +98,7 @@ Claude Code runs `hooks/guard` before every Bash, Edit, Write, MultiEdit, Notebo
 ```bash
 bash tests/guard.sh
 ```
-340 blocked/allowed cases. Add new ones as one line in [`tests/cases.tsv`](tests/cases.tsv). CI runs them on Linux and macOS, with Python 3.8 and 3.12. If this plugin is already enabled in your Claude Code, it blocks an agent from running the test file, because the file is full of push commands. Run it yourself with `!` or in a terminal.
+353 blocked/allowed cases. Add new ones as one line in [`tests/cases.tsv`](tests/cases.tsv). CI runs them on Linux and macOS, with Python 3.8 and 3.12. If this plugin is already enabled in your Claude Code, it blocks an agent from running the test file, because the file is full of push commands. Run it yourself with `!` or in a terminal.
 
 ## Disclaimer
 

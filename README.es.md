@@ -98,7 +98,7 @@ Claude Code ejecuta `hooks/guard` antes de cada llamada a Bash, Edit, Write, Mul
 ```bash
 bash tests/guard.sh
 ```
-340 casos de bloqueo y permiso. Los nuevos se agregan como una línea en [`tests/cases.tsv`](tests/cases.tsv). La CI los corre en Linux y macOS, con Python 3.8 y 3.12. Si este plugin ya está habilitado en tu Claude Code, impide que un agente ejecute el archivo de tests, porque está lleno de comandos push. Ejecútalo tú con `!` o en una terminal.
+353 casos de bloqueo y permiso. Los nuevos se agregan como una línea en [`tests/cases.tsv`](tests/cases.tsv). La CI los corre en Linux y macOS, con Python 3.8 y 3.12. Si este plugin ya está habilitado en tu Claude Code, impide que un agente ejecute el archivo de tests, porque está lleno de comandos push. Ejecútalo tú con `!` o en una terminal.
 
 ## Aviso legal
 

@@ -93,3 +93,13 @@ allow	nc -l 8080
 allow	nc -zv example.com 443
 allow	nc localhost 6379
 allow	socat - TCP:127.0.0.1:5432
+
+# 0.2.1: shell comments (a shebang line or a trailing comment is not a command)
+allow	#!/usr/bin/env bash
+allow	make test # then bash
+allow	echo hi # git push later
+allow	python3 -m json.tool x.json >/dev/null 2>&1
+BLOCK	git push # just a comment
+BLOCK	echo a#b; git push
+BLOCK	echo '#'; git push
+BLOCK	echo "x #" && git push
