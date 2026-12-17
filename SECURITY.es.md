@@ -11,6 +11,8 @@ Incluye:
 - tu versión de Claude Code
 - tu sistema operativo
 
-Los falsos positivos comunes, cuando se bloquea algo inofensivo, pueden ir en un issue normal.
+**Qué cuenta como vulnerabilidad:** cualquier forma de hacer un cambio remoto sin que se bloquee (push, pull, publicar, desplegar, escritura remota), de desactivar o editar la guardia, o de borrar el registro de bloqueos.
+
+**Qué no:** los falsos positivos (algo inofensivo se bloquea) y los límites documentados en el README (por ejemplo, un programa en un archivo que hace push por su cuenta). Los falsos positivos van en una incidencia normal, con la plantilla "False positive".
 
 Antes de reportar, lee la sección "Límites" del [README](README.es.md).

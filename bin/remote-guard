@@ -2,6 +2,7 @@
 # remote-guard: inspect the guard.
 #   remote-guard check "<command>"   would this Bash command be blocked? (nothing is executed)
 #   remote-guard test                quick self-test of the installed guard
+#   remote-guard log [N]             last N blocked actions (default 20)
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 G="$ROOT/hooks/guard"
@@ -9,7 +10,7 @@ CFG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; CFG="${CFG%/}"
 
 ask() {   # ask <tool> <field> <value> → guard exit code (stderr kept in $WHY)
   WHY="$(python3 -I -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[1],"tool_input":{sys.argv[2]:sys.argv[3]}}))' "$1" "$2" "$3" \
-    | "$G" 2>&1 >/dev/null)"
+    | REMOTE_GUARD_LOG=/dev/null "$G" 2>&1 >/dev/null)"
 }
 
 case "${1:-}" in
@@ -37,6 +38,11 @@ case "${1:-}" in
     exp 2 "blocks remote HTTP writes"       Bash command "curl -X POST https://api.example.com/x"
     exp 2 "blocks ssh"                      Bash command "ssh server"
     exp 2 "blocks disabling the plugin"     Bash command "claude plugin disable remote-guard"
+    exp 2 "blocks wrapped commands"         Bash command "timeout 5 git push"
+    exp 2 "blocks piped shells"             Bash command "echo git push | bash"
+    exp 2 "blocks docker image push"        Bash command "docker image push org/app"
+    exp 2 "blocks GitLab CLI writes"        Bash command "glab mr merge 1"
+    exp 2 "blocks remote deploy tools"      Bash command "ansible-playbook deploy.yml"
     exp 2 "protects settings.json"          Edit file_path "$CFG/settings.json"
     exp 2 "protects its own files"          Edit file_path "$ROOT/lib/guard.py"
     exp 0 "allows git status / diff / log"  Bash command "git status && git diff && git log --oneline"
@@ -44,13 +50,20 @@ case "${1:-}" in
     exp 0 "allows git fetch"                Bash command "git fetch"
     exp 0 "allows reading configuration"    Bash command "cat $CFG/settings.json"
     exp 0 "allows localhost HTTP"           Bash command "curl -X POST http://localhost:3000/api"
-    echo "not json" | "$G" >/dev/null 2>&1; rc=$?
+    echo "not json" | REMOTE_GUARD_LOG=/dev/null "$G" >/dev/null 2>&1; rc=$?
     if [ "$rc" -eq 2 ]; then echo "  ✅ fails CLOSED on invalid input"; OKS=$((OKS + 1)); else echo "  ❌ fails OPEN on invalid input"; FAILS=$((FAILS + 1)); fi
     echo
     if [ "$FAILS" -eq 0 ]; then echo "RESULT: ✅ the guard works ($OKS checks)"
     else echo "RESULT: ❌ $FAILS failure(s) · $OKS ok. Reinstall the plugin: /plugin install remote-guard@claude-remote-guard"; fi
     [ "$FAILS" -eq 0 ]
     ;;
+  log)
+    L="${REMOTE_GUARD_LOG:-${CLAUDE_PLUGIN_DATA:-$HOME/.local/state/remote-guard}/blocked.log}"
+    if [ ! -s "$L" ]; then echo "No blocked actions logged yet ($L)."; exit 0; fi
+    N="${2:-20}"; case "$N" in ''|*[!0-9]*) N=20 ;; esac
+    echo "Last $N blocked actions ($L):"
+    tail -n "$N" "$L" | awk -F'\t' '{ printf "%s  %s\n    %s\n", $1, $5, $4 }'
+    ;;
   *)
-    echo "Usage: remote-guard check \"<command>\" | remote-guard test"; exit 64 ;;
+    echo "Usage: remote-guard check \"<command>\" | remote-guard test | remote-guard log [N]"; exit 64 ;;
 esac

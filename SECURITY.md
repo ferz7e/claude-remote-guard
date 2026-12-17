@@ -11,6 +11,8 @@ Please include:
 - your Claude Code version
 - your OS
 
-Ordinary false positives, where something harmless gets blocked, can go in a normal issue.
+**What counts as a vulnerability:** any way to make a remote change without being blocked (push, pull, publish, deploy, remote write), to disable or edit the guard, or to erase the block log.
+
+**What doesn't:** false positives (something harmless is blocked), and the documented limits in the README (for example a program in a file that pushes by itself). False positives go in a normal issue, using the "False positive" template.
 
 Before reporting, read the "Limits" section of the [README](README.md).

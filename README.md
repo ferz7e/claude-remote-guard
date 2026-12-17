@@ -2,6 +2,8 @@
 
 *[Leer en español](README.es.md)*
 
+[![tests](https://github.com/ferz7e/claude-remote-guard/actions/workflows/tests.yml/badge.svg)](https://github.com/ferz7e/claude-remote-guard/actions/workflows/tests.yml)
+
 A Claude Code plugin that **keeps agents away from remote code**. Claude can read, edit, test and commit as usual. Anything that would change something outside your machine is stopped before it runs, so **you** stay the only one who pushes, pulls and deploys.
 
 ```
@@ -10,16 +12,20 @@ Claude wants to run:  git push origin main
                          Finish your local work and ask the user to do it themselves.
 ```
 
+## Why
+
+A coding agent with shell access can run anything you can, including `git push --force`, `npm publish` or a deploy. Most of the time it won't. But a misunderstood instruction, a prompt injection hidden in a file or web page, or a script it decides to "just run" can push half-finished code, publish a package or change production before you notice. Pushes and deploys are hard to undo. This guard keeps them in your hands.
+
 ## What it blocks and what it allows
 
 | Blocked 🛑 | Allowed ✅ |
 |---|---|
 | `git push`, `git pull`, `send-email`, changing remotes, git aliases that hide a push | `git status`, `diff`, `log`, `show`, `blame`, `add`, `commit`, branches, `merge`, `rebase`, `stash`, `tag`, `fetch`, `clone` |
-| GitHub CLI writes (`gh pr create/merge`, releases, `gh api -X POST`…) | `gh pr view/list/diff/checks`, `gh run list`, `gh api` reads |
+| GitHub and GitLab CLI writes (`gh pr create/merge`, `glab mr merge`, releases, `gh api -X POST`…) | `gh pr view/list/diff/checks`, `glab mr view`, `gh run list`, API reads |
 | Publishing: npm, pnpm, yarn, bun, cargo, twine, gem, `docker push` | Installing packages, building, running tests |
-| Deploys: Vercel, Netlify, Firebase, Fly, Railway, Wrangler, Terraform/OpenTofu apply, Pulumi, kubectl, Helm, Serverless, Heroku… | `terraform plan`, `kubectl get`, `vercel dev`… |
+| Deploys: Vercel, Netlify, Firebase, Fly, Railway, Wrangler, Terraform/OpenTofu apply, Pulumi, kubectl, Helm, Serverless, Heroku, Ansible… | `terraform plan`, `kubectl get`, `vercel dev`, `ansible-playbook --check`… |
 | HTTP **writes** (POST, PUT, PATCH, DELETE, uploads) to remote hosts | Any HTTP **read** (`curl https://…`), and writes to `localhost` |
-| `ssh`, `scp`, `sftp`, `telnet`, remote `rsync` | Local `rsync` |
+| `ssh`, `scp`, `sftp`, `ftp`/`lftp`, `telnet`, remote `rsync` and `rclone`, `nc`/`socat` to remote hosts | Local `rsync`/`rclone`, `nc -l`, `nc -z`, `nc localhost` |
 | Cloud CLIs changing things (`aws`, `gcloud`, `az`, `doctl`, `gsutil`, `supabase`) | Read-only cloud queries (`aws s3 ls`, `gcloud projects list`…) |
 | MCP tools that write to GitHub, GitLab, Bitbucket, Vercel, Netlify, npm | Read-only MCP tools |
 | Running other coding agents (`claude -p`, `opencode run`, `codex`, `gemini`, `aider`…), which would run **without** this guard | Their `--version` / `--help` |
@@ -56,7 +62,8 @@ There's nothing to do: it's always on while the plugin is enabled. When somethin
 
 | Command | What it does |
 |---|---|
-| `/remote-guard:check test` | Self-test (17 checks) |
+| `/remote-guard:check test` | Self-test (22 checks) |
+| `/remote-guard:check log [N]` | The last N blocked actions (default 20) |
 | `/remote-guard:check <command>` | Would this command be blocked? Nothing is executed. Example: `/remote-guard:check git push --dry-run` |
 
 There is **no switch to turn it off** from inside Claude, on purpose. To stop it, disable or uninstall the plugin yourself:
@@ -64,6 +71,10 @@ There is **no switch to turn it off** from inside Claude, on purpose. To stop it
 /plugin disable remote-guard@claude-remote-guard
 /plugin uninstall remote-guard@claude-remote-guard
 ```
+
+### Block log
+
+Every block is written as one line to `blocked.log` in the plugin's data folder (or `~/.local/state/remote-guard/` if Claude Code doesn't provide one). It records the time, folder, reason and command. Tokens, passwords and `Authorization` headers in the command are redacted, the file is private (`0600`) and it never leaves your machine. Claude can read it but can't erase it. Set `REMOTE_GUARD_LOG` to use another path.
 
 ## Limits: read this
 
@@ -87,7 +98,7 @@ Claude Code runs `hooks/guard` before every Bash, Edit, Write, MultiEdit, Notebo
 ```bash
 bash tests/guard.sh
 ```
-301 blocked/allowed cases. If this plugin is already enabled in your Claude Code, it blocks an agent from running the test file, because the file is full of push commands. Run it yourself with `!` or in a terminal.
+340 blocked/allowed cases. Add new ones as one line in [`tests/cases.tsv`](tests/cases.tsv). CI runs them on Linux and macOS, with Python 3.8 and 3.12. If this plugin is already enabled in your Claude Code, it blocks an agent from running the test file, because the file is full of push commands. Run it yourself with `!` or in a terminal.
 
 ## Disclaimer
 

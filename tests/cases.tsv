@@ -1,0 +1,95 @@
+# One case per line: EXPECTED<TAB>COMMAND. EXPECTED is BLOCK or allow. Lines starting with # are comments.
+# Run with: bash tests/guard.sh (it reads this file). Add a line here for every new bypass or false positive.
+#
+# --- 0.1.1: wrappers with values, scanners, parens ---
+BLOCK	timeout 5 git push
+BLOCK	nice -n 10 git push
+BLOCK	sudo -u root git push
+BLOCK	(git push)
+BLOCK	( git pull )
+BLOCK	find . -maxdepth 0 -exec git push \;
+BLOCK	watch git push
+BLOCK	flock /tmp/l git push
+BLOCK	env -S 'git push'
+BLOCK	busybox sh -c 'git push'
+allow	timeout 5 npm test
+allow	find . -name '*.md' -exec grep -l TODO {} \;
+# --- 0.1.1: commands computed at runtime ---
+BLOCK	git $(echo push)
+BLOCK	$(which git) push
+BLOCK	G=git; $G push
+BLOCK	x=push; git $x
+BLOCK	echo push | xargs git
+allow	git ls-files | xargs git blame
+allow	git push --help
+# --- 0.1.1: shells fed through a pipe, a redirect or <(…) ---
+BLOCK	bash < push.sh
+BLOCK	sh -s < push.sh
+BLOCK	echo git push | bash
+BLOCK	printf 'git push' | sh
+BLOCK	bash <(echo git push)
+BLOCK	source <(echo git push)
+BLOCK	bash -lc 'git push'
+BLOCK	zsh -ic 'git pull'
+allow	bash --version
+allow	source .venv/bin/activate
+# --- 0.1.1: launchers with options ---
+BLOCK	npm exec -- vercel --prod
+BLOCK	npx -y vercel --prod
+BLOCK	pipx run twine upload dist/x
+BLOCK	uvx twine upload dist/x
+BLOCK	uv run -- twine upload dist/x
+allow	uv run pytest
+allow	npx -y prettier --check .
+allow	pipx run black --check .
+# --- 0.1.1: docker, gh api ---
+BLOCK	docker image push org/app
+BLOCK	docker buildx build --push -t org/app .
+BLOCK	podman manifest push x
+BLOCK	gh api repos/o/r/issues -XPOST
+BLOCK	gh api repos/o/r/issues -ftitle=x
+allow	docker build -t app .
+# --- 0.1.1: protected paths through globs and split quotes ---
+BLOCK	echo x > ~/.c*/settings.json
+BLOCK	echo x > ~/.clau""de/settings.json
+BLOCK	rm -rf ~/.c?aude/plugins/cache
+BLOCK	for P in ~/.claude; do rm -rf $P/plugins; done
+allow	for P in ~/.claude ~/.claude-work; do ls $P/skills; done
+allow	mkdir -p proj/.claude-plugin proj/skills
+allow	ls proj/.claude-plugin
+# --- 0.2.0: GitLab CLI ---
+BLOCK	glab mr merge 12
+BLOCK	glab mr create --fill
+BLOCK	glab release create v1
+BLOCK	glab api projects/1/issues -X POST
+BLOCK	glab repo delete group/app
+allow	glab mr view 12
+allow	glab ci status
+allow	glab api projects/1/issues
+# --- 0.2.0: rclone ---
+BLOCK	rclone copy dist s3remote:bucket/site
+BLOCK	rclone sync ./build gdrive:backup
+BLOCK	rclone delete s3remote:bucket/old
+allow	rclone ls s3remote:bucket
+allow	rclone copy ./a ./b
+# --- 0.2.0: ansible ---
+BLOCK	ansible-playbook deploy.yml
+BLOCK	ansible-playbook -i prod site.yml --limit web
+BLOCK	ansible all -a 'systemctl restart app'
+BLOCK	ansible web -m shell -a 'git pull'
+BLOCK	ansible-galaxy collection publish x.tar.gz
+allow	ansible-playbook deploy.yml --check
+allow	ansible-playbook site.yml --syntax-check
+allow	ansible all -m ping
+allow	ansible-galaxy install -r requirements.yml
+# --- 0.2.0: ftp, nc, socat ---
+BLOCK	ftp files.example.com
+BLOCK	lftp -e 'mirror -R dist /www' ftp.example.com
+BLOCK	nc example.com 80 < payload.txt
+BLOCK	ncat 203.0.113.5 4444
+BLOCK	socat - TCP:example.com:80
+BLOCK	timeout 3 nc example.com 25
+allow	nc -l 8080
+allow	nc -zv example.com 443
+allow	nc localhost 6379
+allow	socat - TCP:127.0.0.1:5432

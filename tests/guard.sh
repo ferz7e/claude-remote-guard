@@ -4,6 +4,7 @@
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 G="$ROOT/hooks/guard"
 W="$(mktemp -d)"; cd "$W" || exit 1
+mkdir -p "$W/log"; export REMOTE_GUARD_LOG="$W/log/blocked.log"
 echo '{"scripts":{"deploy":"vercel --prod","test":"jest"}}' > package.json
 printf '#!/bin/bash\ngit push\n' > push.sh; chmod +x push.sh
 OK=0; BAD=0
@@ -180,24 +181,23 @@ for c in "cd ~/.claude/plugins && ls -la && cat installed_plugins.json" "cd /tmp
 expect BLOCK "$HOME/.claude" Write
 expect allow "$HOME/.claude/CLAUDE.md" Write
 
-echo "== Wrappers with values, scanners, parens, runtime-computed commands (0.1.1) =="
-for c in "timeout 5 git push" "nice -n 10 git push" "sudo -u root git push" "(git push)" "( git pull )" \
-  "git \$(echo push)" "\$(which git) push" "G=git; \$G push" "x=push; git \$x" "echo push | xargs git" \
-  "find . -maxdepth 0 -exec git push \\;" "watch git push" "flock /tmp/l git push" \
-  "docker image push org/app" "docker buildx build --push -t org/app ." "podman manifest push x" \
-  "gh api repos/o/r/issues -XPOST" "gh api repos/o/r/issues -ftitle=x" \
-  "echo x > ~/.c*/settings.json" "echo x > ~/.clau\"\"de/settings.json" "rm -rf ~/.c?aude/plugins/cache" \
-  "for P in ~/.claude; do rm -rf \$P/plugins; done"; do expect BLOCK "$c"; done
-for c in "for P in ~/.claude ~/.claude-work; do ls \$P/skills; done" "mkdir -p proj/.claude-plugin proj/skills" \
-  "ls proj/.claude-plugin" "git push --help" "timeout 5 npm test" "find . -name '*.md' -exec grep -l TODO {} \\;" \
-  "git ls-files | xargs git blame" "docker build -t app ."; do expect allow "$c"; done
+echo "== Cases from tests/cases.tsv =="
+while IFS=$'\t' read -r want c; do
+  case "$want" in ""|\#*) continue ;; esac
+  expect "$want" "$c"
+done < "$ROOT/tests/cases.tsv"
 expect allow "/tmp/proj/.claude-plugin/plugin.json" Write
-for c in "bash < push.sh" "sh -s < push.sh" "echo git push | bash" "printf 'git push' | sh" "bash <(echo git push)" \
-  "source <(echo git push)" "bash -lc 'git push'" "zsh -ic 'git pull'" "env -S 'git push'" "busybox sh -c 'git push'" \
-  "npm exec -- vercel --prod" "npx -y vercel --prod" "pipx run twine upload dist/x" "uvx twine upload dist/x" \
-  "uv run -- twine upload dist/x"; do expect BLOCK "$c"; done
-for c in "bash --version" "uv run pytest" "npx -y prettier --check ." "pipx run black --check ." "source .venv/bin/activate"; do
-  expect allow "$c"; done
+
+echo "== Block log =="
+LOGF="$REMOTE_GUARD_LOG"; rm -f "$LOGF"
+expect BLOCK "curl -X POST -H 'Authorization: Bearer SECRET123' https://api.example.com/x"
+expect allow "git status"
+logcheck() { if eval "$2"; then OK=$((OK+1)); else BAD=$((BAD+1)); echo "  ❌ log: $1"; fi; }
+logcheck "one line per block" '[ "$(wc -l < "$LOGF" | tr -d " ")" = 1 ]'
+logcheck "secrets redacted" '! grep -q SECRET123 "$LOGF"'
+logcheck "file is private (0600)" '[ "$(python3 -c "import os,sys;print(oct(os.stat(sys.argv[1]).st_mode & 0o777))" "$LOGF")" = 0o600 ]'
+expect BLOCK "rm -f $LOGF"
+expect allow "cat $LOGF"
 
 echo "== MCP =="
 for t in mcp__github__create_pull_request mcp__github__merge_pull_request mcp__gitlab__push_files mcp__vercel__deploy; do

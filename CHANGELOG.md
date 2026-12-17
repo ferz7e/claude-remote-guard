@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 (2026-12-16)
+
+- New coverage: GitLab CLI writes (`glab`), `rclone` to remotes, Ansible (`ansible-playbook`, ad-hoc `ansible` with modules that change hosts, `ansible-galaxy publish`), `ftp`/`lftp`/`tftp`, and `nc`/`ncat`/`socat` to remote hosts.
+- Block log: every block is written to `blocked.log` (local, `0600`, secrets redacted). `/remote-guard:check log [N]` shows the last blocks. Claude can read it but can't erase it.
+- Self-test grows from 17 to 22 checks.
+- Tests move to a data file (`tests/cases.tsv`): 340 cases. CI on Linux and macOS with Python 3.8 and 3.12.
+- Issue templates and a clearer security policy (what counts as a vulnerability).
+
 ## 0.1.1 (2026-12-16)
 
 Security fixes from an audit: 27 bypasses closed and 3 false positives removed (301 test cases).

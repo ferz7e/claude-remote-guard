@@ -7,7 +7,45 @@
 # Exit 2 = block (reason on stderr, Claude reads it). Exit 0 = allow.
 import fnmatch, json, os, re, shlex, sys
 
+LOG_REDACT = [
+    (r"(?i)(authorization:\s*)(bearer\s+|basic\s+|token\s+)?\S+", r"\1[redacted]"),
+    (r"(?i)\b(bearer\s+)\S+", r"\1[redacted]"),
+    (r"(?i)\b((?:token|password|passwd|secret|api[_-]?key|access[_-]?key)=)\S+", r"\1[redacted]"),
+    (r"(?i)(--(?:password|token|api-key)[= ])\S+", r"\1[redacted]"),
+    (r"(\s-u\s+[^\s:]+:)\S+", r"\1[redacted]"),
+    (r"(://[^/\s:@]+:)[^@\s/]+@", r"\1[redacted]@"),
+]
+
+def log_path():
+    if os.environ.get("REMOTE_GUARD_LOG"):
+        return os.environ["REMOTE_GUARD_LOG"]
+    base = os.environ.get("CLAUDE_PLUGIN_DATA") or os.path.join(
+        os.path.expanduser("~"), ".local", "state", "remote-guard")
+    return os.path.join(base, "blocked.log")
+
+def log_block(reason):
+    # One line per block, local only (0600). Secrets in the command are redacted. Never fails the hook.
+    try:
+        import datetime
+        path = log_path()
+        if path == os.devnull:
+            return
+        what = (globals().get("ti") or {}).get("command") or (globals().get("ti") or {}).get("file_path") \
+            or globals().get("tool", "")
+        what = " ".join(str(what).split())
+        for pat, sub in LOG_REDACT:
+            what = re.sub(pat, sub, what)
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
+            f.write("\t".join([datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                os.getcwd(), str(globals().get("tool", "")), reason.replace("\t", " "),
+                                what[:400]]) + "\n")
+    except Exception:
+        pass
+
 def block(reason):
+    log_block(reason)
     sys.stderr.write(
         "🛑 BLOCKED by claude-remote-guard: " + reason + "\n"
         "This action touches remote code or the guard's own configuration. "
@@ -37,6 +75,10 @@ if _cfg:
     _cfg = os.path.realpath(os.path.expanduser(_cfg))
     EXTRA += [os.path.join(_cfg, "settings.json"), os.path.join(_cfg, "settings.local.json"),
               os.path.join(_cfg, "plugins")]
+# Protect the block log so it can't be erased: its own folder by default, only the file if a custom path is set
+_log = os.path.abspath(os.path.expanduser(log_path()))
+_log_target = _log if os.environ.get("REMOTE_GUARD_LOG") else os.path.dirname(_log)
+EXTRA += [_log_target, os.path.realpath(_log_target)]
 if os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR"):
     EXTRA.append(os.path.realpath(os.path.expanduser(os.environ["CLAUDE_CODE_PLUGIN_CACHE_DIR"])))
 
@@ -204,6 +246,16 @@ GH_READ = {
     "auth": {"status"},
     "search": None, "browse": None, "status": None, "help": None, "--version": None, "version": None,
 }
+GLAB_READ = {
+    "mr": {"view", "list", "diff", "checkout"},
+    "issue": {"view", "list"},
+    "ci": {"view", "list", "status", "trace", "get"},
+    "pipeline": {"view", "list", "status", "get"},
+    "repo": {"view", "list", "search"},
+    "release": {"view", "list"},
+    "auth": {"status"},
+    "help": None, "--version": None, "version": None, "--help": None,
+}
 DEPLOY = {
     "vercel": ("all_but", {"dev", "whoami", "ls", "list", "logs", "inspect", "help", "--version", "-v", "env"}),
     "netlify": ("these", {"deploy"}),
@@ -239,6 +291,10 @@ CLOUD_VERBS = re.compile(r"^(deploy|delete|create|update|put|sync|cp|mv|rm|rb|ap
                          r"stop|restart|scale|publish|invoke|import|replace|patch|remove|terminate|reboot|"
                          r"ssh|scp|attach|detach|enable|disable|run-|exec|upload)", re.I)
 CLAUDE_READ = {"--version", "-v", "--help", "-h", "doctor"}
+RCLONE_WRITE = {"copy", "copyto", "sync", "bisync", "move", "moveto", "delete", "deletefile", "purge", "mkdir",
+                "rmdir", "rmdirs", "touch", "rcat", "dedupe", "cleanup", "settier", "copyurl", "link", "backend"}
+ANSIBLE_SAFE = {"--check", "-C", "--syntax-check", "--list-hosts", "--list-tasks", "--list-tags", "--help", "-h",
+                "--version"}
 INFO = {"--version", "-v", "-V", "--help", "-h", "help", "version"}
 AGENT_CLIS = {
     "opencode": INFO | {"models", "agent", "auth", "stats"},
@@ -407,7 +463,8 @@ REMOTE_VERBS = {"push", "pull", "publish", "deploy", "send-pack", "send-email", 
 def checked_exes():
     return ({"git", "gh", "docker", "podman", "claude", "eval", "curl", "wget", "http", "https", "xh", "xhs",
              "ssh", "mosh", "sftp", "scp", "telnet", "rsync", "aws", "gcloud", "az", "doctl", "gsutil",
-             "supabase", "linode-cli", "npm", "pnpm", "yarn", "bun", "npx", "bunx", "pnpx"}
+             "supabase", "linode-cli", "npm", "pnpm", "yarn", "bun", "npx", "bunx", "pnpx", "glab", "rclone",
+             "ansible", "ansible-playbook", "ansible-pull", "ftp", "lftp", "tftp", "nc", "ncat", "netcat", "socat"}
             | set(DEPLOY) | set(AGENT_CLIS) | SHELLS | INTERPRETERS)
 
 def check_tokens(t, depth, origin):
@@ -542,6 +599,20 @@ def check_tokens(t, depth, origin):
                 return
         block(f"'gh {group} {action}'{where} (GitHub CLI: read-only commands only).")
 
+    if exe == "glab":
+        group = args[0] if args else ""
+        action = args[1] if len(args) > 1 else ""
+        if group == "api":
+            if any(a.split("=")[0] in {"-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"}
+                   or re.match(r"^-[XfF].", a) for a in args[1:]):
+                block(f"'glab api' with a write method or data{where}.")
+            return
+        if group in GLAB_READ:
+            allowed = GLAB_READ[group]
+            if allowed is None or action in allowed:
+                return
+        block(f"'glab {group} {action}'{where} (GitLab CLI: read-only commands only).")
+
     # Other agent CLIs would run WITHOUT this guard: only informational uses are allowed
     if exe == "claude":
         if not args or not (args[0] in CLAUDE_READ or args[:2] in (["plugin", "list"], ["plugin", "details"],
@@ -580,6 +651,38 @@ def check_tokens(t, depth, origin):
         targets = [a for a in args if not a.startswith("-")]
         if any(a.startswith("rsync://") or re.match(r"^[^/\s]*[^/\s\\]:", a) for a in targets):
             block(f"'rsync' to/from a remote server{where}.")
+
+    if exe == "rclone":
+        sub = next((a for a in args if not a.startswith("-")), "")
+        if sub in RCLONE_WRITE and any(re.match(r"^[A-Za-z0-9_.-]+:", a) and not re.match(r"^[A-Za-z]:[\\/]", a)
+                                       for a in args if not a.startswith("-")):
+            block(f"'rclone {sub}' to a remote{where}.")
+
+    if exe in ("ansible-playbook", "ansible-pull"):
+        if not any(a in ANSIBLE_SAFE for a in args):
+            block(f"'{exe}'{where} (runs tasks on remote hosts; --check and --syntax-check are allowed).")
+    if exe == "ansible":
+        module = next((args[k + 1] for k, a in enumerate(args) if a in ("-m", "--module-name") and k + 1 < len(args)), "")
+        if not any(a in ("--list-hosts", "--version", "--help", "-h") for a in args) and \
+           ("-a" in args or "--args" in args or module not in ("ping", "setup", "debug")):
+            block(f"'ansible'{where} with a module that can change remote hosts (only ping, setup and debug are allowed).")
+    if exe == "ansible-galaxy" and any(a in ("publish", "import", "delete") for a in args):
+        block(f"'ansible-galaxy' publishing or deleting{where}.")
+
+    if exe in ("ftp", "lftp", "tftp", "ncftp", "ncftpput", "ncftpget", "pftp"):
+        if not any(a in INFO for a in args):
+            block(f"'{exe}'{where} (file transfer with a remote server).")
+
+    if exe in ("nc", "ncat", "netcat"):
+        if not any(a in ("--listen", "--help", "--version") or re.match(r"^-[A-Za-z]*[lzh]", a) for a in args):
+            hosts = [a for a in args if not a.startswith("-") and not a.isdigit()]
+            if not hosts or not LOCAL_HOSTS.match(hosts[0]):
+                block(f"'{exe}' connecting to a remote host{where} (it can send any data).")
+    if exe == "socat":
+        for a in args:
+            m = re.match(r"^(?:TCP|TCP4|TCP6|UDP|UDP4|UDP6|OPENSSL|SSL|SCTP|DCCP)[^:]*:([^:,]+)", a, re.I)
+            if m and not LOCAL_HOSTS.match(m.group(1)):
+                block(f"'socat' connecting to a remote host{where}.")
 
     if exe in ("aws", "gcloud", "az", "doctl", "gsutil", "supabase", "linode-cli"):
         if any(CLOUD_VERBS.match(a) for a in args if not a.startswith("-")):
